@@ -1,0 +1,15 @@
+{
+	"admin/services/adguardhome": {
+		"title": "AdGuard Home",
+		"action": {
+			"type": "view",
+			"path": "adguardhome/webui"
+		},
+		"depends": {
+			"acl": [ "luci-app-adguardhome", "luci-app-adguardhome-webui" ],
+			"uci": {
+				"adguardhome": true
+			}
+		}
+	}
+}

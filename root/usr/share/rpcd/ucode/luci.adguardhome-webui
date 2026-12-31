@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-2.0-only
+//
+// Reports how the AdGuard Home web interface is reachable (scheme + port),
+// read from AdGuard Home's own YAML config. Only non-secret fields are
+// returned; credentials in the YAML never leave the router.
+
+'use strict';
+
+import { readfile } from 'fs';
+import { cursor } from 'uci';
+
+const DEFAULT_CONFIG_FILE = '/etc/adguardhome/adguardhome.yaml';
+
+function unquote(v) {
+	v = trim(v ?? '');
+	v = replace(v, /\s+#.*$/, '');
+	if (match(v, /^".*"$/) || match(v, /^'.*'$/))
+		v = substr(v, 1, length(v) - 2);
+	return v;
+}
+
+function port_of(addr) {
+	const m = match(addr ?? '', /:([0-9]+)$/);
+	return m ? +m[1] : null;
+}
+
+// Minimal line-based reader for the two top-level YAML blocks we need.
+function parse_yaml(text) {
+	const out = { http: {}, tls: {}, top: {} };
+	let block = null;
+
+	for (let line in split(text ?? '', '\n')) {
+		if (match(line, /^\s*(#|$)/))
+			continue;
+
+		let m = match(line, /^([A-Za-z_]+):\s*(.*)$/);
+		if (m) {
+			block = (m[1] == 'http' || m[1] == 'tls') ? m[1] : null;
+			out.top[m[1]] = unquote(m[2]);
+			continue;
+		}
+
+		m = match(line, /^  ([A-Za-z_]+):\s*(.*)$/);
+		if (m && block)
+			out[block][m[1]] = unquote(m[2]);
+	}
+
+	return out;
+}
+
+const methods = {
+	getUrlInfo: {
+		call: function() {
+			const uci = cursor();
+
+			let override = uci.get('adguardhome_webui', 'main', 'url');
+			let cfgfile = DEFAULT_CONFIG_FILE;
+
+			uci.foreach('adguardhome', 'adguardhome', (s) => {
+				if (s.config_file)
+					cfgfile = s.config_file;
+				return false;
+			});
+
+			const y = parse_yaml(readfile(cfgfile));
+
+			// AdGuard Home >= 0.107 uses http.address; older used top-level bind_port.
+			const http_port = port_of(y.http.address) ?? (+y.top.bind_port || 3000);
+			const tls_enabled = (y.tls.enabled == 'true');
+			const https_port = +y.tls.port_https || 0;
+
+			const use_https = tls_enabled && https_port > 0;
+
+			return {
+				override: override ?? '',
+				scheme: use_https ? 'https' : 'http',
+				port: use_https ? https_port : http_port,
+				server_name: y.tls.server_name ?? '',
+				config_found: (y.http.address != null || y.top.bind_port != null)
+			};
+		}
+	}
+};
+
+return { 'luci.adguardhome-webui': methods };

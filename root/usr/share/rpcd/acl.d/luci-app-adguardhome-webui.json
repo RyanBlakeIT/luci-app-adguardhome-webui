@@ -1,0 +1,10 @@
+{
+	"luci-app-adguardhome-webui": {
+		"description": "Grant access to AdGuard Home web interface address detection",
+		"read": {
+			"ubus": {
+				"luci.adguardhome-webui": [ "getUrlInfo" ]
+			}
+		}
+	}
+}
